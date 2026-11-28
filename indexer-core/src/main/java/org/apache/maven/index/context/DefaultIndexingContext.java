@@ -29,8 +29,10 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -62,6 +64,8 @@ import org.apache.maven.index.IndexerField;
 import org.apache.maven.index.artifact.GavCalculator;
 import org.apache.maven.index.artifact.M2GavCalculator;
 import org.codehaus.plexus.util.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The default {@link IndexingContext} implementation.
@@ -70,6 +74,8 @@ import org.codehaus.plexus.util.StringUtils;
  * @author Tamas Cservenak
  */
 public class DefaultIndexingContext extends AbstractIndexingContext {
+    private static final Logger LOGGER = LoggerFactory.getLogger(DefaultIndexingContext.class);
+
     /**
      * A standard location for indices served up by a webserver.
      */
@@ -106,6 +112,11 @@ public class DefaultIndexingContext extends AbstractIndexingContext {
     private NexusIndexWriter indexWriter;
 
     private SearcherManager searcherManager;
+
+    /**
+     * The searchers handed out and not released yet, with the number of times each is held. Guarded by itself.
+     */
+    private final Map<IndexSearcher, Integer> acquiredSearchers = new IdentityHashMap<>();
 
     private Date timestamp;
 
@@ -515,14 +526,64 @@ public class DefaultIndexingContext extends AbstractIndexingContext {
     public IndexSearcher acquireIndexSearcher() throws IOException {
         // TODO: move this to separate thread to not penalty next incoming searcher
         searcherManager.maybeRefresh();
-        return searcherManager.acquire();
+        // under the lock, so that a close(true) running meanwhile either sees the searcher or has closed the manager
+        synchronized (acquiredSearchers) {
+            final IndexSearcher is = searcherManager.acquire();
+            acquiredSearchers.merge(is, 1, Integer::sum);
+            return is;
+        }
     }
 
     public void releaseIndexSearcher(final IndexSearcher is) throws IOException {
         if (is == null) {
             return;
         }
-        searcherManager.release(is);
+        synchronized (acquiredSearchers) {
+            final Integer held = acquiredSearchers.get(is);
+            if (held == null) {
+                // not held any more: close(true) released it
+                return;
+            }
+            if (held == 1) {
+                acquiredSearchers.remove(is);
+            } else {
+                acquiredSearchers.put(is, held - 1);
+            }
+        }
+        // what SearcherManager.release does, and it also works once the context is closed
+        is.getIndexReader().decRef();
+    }
+
+    /**
+     * Releases the searchers nobody released, so that their readers close the index files they hold open.
+     */
+    private void releaseAcquiredSearchers() throws IOException {
+        final Map<IndexSearcher, Integer> leaked;
+        synchronized (acquiredSearchers) {
+            if (acquiredSearchers.isEmpty()) {
+                return;
+            }
+            leaked = new IdentityHashMap<>(acquiredSearchers);
+            acquiredSearchers.clear();
+        }
+        int count = 0;
+        Exception failure = null;
+        for (Map.Entry<IndexSearcher, Integer> entry : leaked.entrySet()) {
+            for (int i = 0; i < entry.getValue(); i++) {
+                count++;
+                try {
+                    entry.getKey().getIndexReader().decRef();
+                } catch (IOException | RuntimeException e) {
+                    failure = firstOf(failure, e);
+                }
+            }
+        }
+        LOGGER.warn(
+                "Index searchers of context {} were acquired {} time(s) without being released;"
+                        + " released them to delete the index files",
+                getId(),
+                count);
+        rethrow(failure);
     }
 
     public void commit() throws IOException {
@@ -552,6 +613,11 @@ public class DefaultIndexingContext extends AbstractIndexingContext {
                 failure = firstOf(failure, e);
             }
             if (deleteFiles) {
+                try {
+                    releaseAcquiredSearchers();
+                } catch (IOException | RuntimeException e) {
+                    failure = firstOf(failure, e);
+                }
                 try {
                     deleteIndexFiles(true);
                 } catch (IOException | RuntimeException e) {
