@@ -177,6 +177,57 @@ public class IndexDataReader {
     }
 
     private IndexDataReadResult readIndexMT(IndexWriter w, IndexingContext context) throws IOException {
+        ExecutorService executorService = Executors.newFixedThreadPool(threads);
+        List<FSDirectory> siloDirectories = new ArrayList<>(threads);
+        List<IndexWriter> siloWriters = new ArrayList<>(threads);
+        boolean done = false;
+        try {
+            IndexDataReadResult result = readIndexMT(w, context, executorService, siloDirectories, siloWriters);
+            done = true;
+            return result;
+        } finally {
+            if (!done) {
+                abortSilos(executorService, siloDirectories, siloWriters);
+            }
+        }
+    }
+
+    /**
+     * Stops the silo threads and releases the silos of a read that failed, keeping the failure of the read.
+     */
+    private static void abortSilos(
+            ExecutorService executorService, List<FSDirectory> siloDirectories, List<IndexWriter> siloWriters) {
+        executorService.shutdownNow();
+        try {
+            executorService.awaitTermination(1L, TimeUnit.MINUTES);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        for (IndexWriter siloWriter : siloWriters) {
+            try {
+                siloWriter.rollback();
+            } catch (IOException | RuntimeException e) {
+                LOGGER.debug("Could not close silo writer", e);
+            }
+        }
+        for (FSDirectory siloDirectory : siloDirectories) {
+            try {
+                File dir = siloDirectory.getDirectory().toFile();
+                siloDirectory.close();
+                IndexUtils.delete(dir);
+            } catch (IOException | RuntimeException e) {
+                LOGGER.debug("Could not delete silo directory", e);
+            }
+        }
+    }
+
+    private IndexDataReadResult readIndexMT(
+            IndexWriter w,
+            IndexingContext context,
+            ExecutorService executorService,
+            List<FSDirectory> siloDirectories,
+            List<IndexWriter> siloWriters)
+            throws IOException {
         LOGGER.debug("Reading MT index...");
         Instant start = Instant.now();
         long timestamp = readHeader();
@@ -189,10 +240,7 @@ public class IndexDataReader {
         Set<String> allGroups = ConcurrentHashMap.newKeySet();
         ArrayBlockingQueue<Document> queue = new ArrayBlockingQueue<>(10000);
 
-        ExecutorService executorService = Executors.newFixedThreadPool(threads);
         List<Throwable> errors = Collections.synchronizedList(new ArrayList<>());
-        List<FSDirectory> siloDirectories = new ArrayList<>(threads);
-        List<IndexWriter> siloWriters = new ArrayList<>(threads);
         AtomicBoolean stopEarly = new AtomicBoolean(false);
         LOGGER.debug("Creating {} silo writer threads...", threads);
         for (int i = 0; i < threads; i++) {
@@ -295,8 +343,13 @@ public class IndexDataReader {
     }
 
     private FSDirectory tempDirectory(final String name) throws IOException {
-        return factory.open(
-                Files.createTempDirectory(tempStorage, name + ".dir").toFile());
+        File dir = Files.createTempDirectory(tempStorage, name + ".dir").toFile();
+        try {
+            return factory.open(dir);
+        } catch (IOException | RuntimeException e) {
+            IndexUtils.delete(dir);
+            throw e;
+        }
     }
 
     private IndexWriter tempWriter(final FSDirectory directory) throws IOException {
