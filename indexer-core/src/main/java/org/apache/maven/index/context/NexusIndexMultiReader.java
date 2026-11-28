@@ -45,10 +45,24 @@ public class NexusIndexMultiReader {
         }
         this.searchers = new ArrayList<>();
         final ArrayList<IndexReader> contextReaders = new ArrayList<>(contexts.size());
-        for (IndexingContext ctx : contexts) {
-            final IndexSearcher indexSearcher = ctx.acquireIndexSearcher();
-            searchers.add(indexSearcher);
-            contextReaders.add(indexSearcher.getIndexReader());
+        try {
+            for (IndexingContext ctx : contexts) {
+                final IndexSearcher indexSearcher = ctx.acquireIndexSearcher();
+                searchers.add(indexSearcher);
+                contextReaders.add(indexSearcher.getIndexReader());
+            }
+        } catch (Throwable e) {
+            // give back what the contexts before the failing one handed out
+            final Iterator<IndexingContext> ic = contexts.iterator();
+            for (IndexSearcher indexSearcher : searchers) {
+                try {
+                    ic.next().releaseIndexSearcher(indexSearcher);
+                } catch (IOException | RuntimeException secondary) {
+                    e.addSuppressed(secondary);
+                }
+            }
+            searchers = null;
+            throw e;
         }
         return new MultiReader(contextReaders.toArray(new IndexReader[contextReaders.size()]));
     }

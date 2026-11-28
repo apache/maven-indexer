@@ -539,14 +539,49 @@ public class DefaultIndexingContext extends AbstractIndexingContext {
 
     public synchronized void close(boolean deleteFiles) throws IOException {
         if (indexDirectory != null) {
-            IndexUtils.updateTimestamp(indexDirectory, getTimestamp());
-            closeReaders();
-            if (deleteFiles) {
-                deleteIndexFiles(true);
+            // a step that fails must not keep the later ones from releasing the index; the first failure is reported
+            Exception failure = null;
+            try {
+                IndexUtils.updateTimestamp(indexDirectory, getTimestamp());
+            } catch (IOException | RuntimeException e) {
+                failure = e;
             }
-            indexDirectory.close();
+            try {
+                closeReaders();
+            } catch (IOException | RuntimeException e) {
+                failure = firstOf(failure, e);
+            }
+            if (deleteFiles) {
+                try {
+                    deleteIndexFiles(true);
+                } catch (IOException | RuntimeException e) {
+                    failure = firstOf(failure, e);
+                }
+            }
+            try {
+                indexDirectory.close();
+            } catch (IOException | RuntimeException e) {
+                failure = firstOf(failure, e);
+            }
+            indexDirectory = null;
+            rethrow(failure);
         }
-        indexDirectory = null;
+    }
+
+    private static Exception firstOf(Exception first, Exception next) {
+        if (first == null) {
+            return next;
+        }
+        first.addSuppressed(next);
+        return first;
+    }
+
+    private static void rethrow(Exception failure) throws IOException {
+        if (failure instanceof IOException) {
+            throw (IOException) failure;
+        } else if (failure != null) {
+            throw (RuntimeException) failure;
+        }
     }
 
     public synchronized void purge() throws IOException {
@@ -663,14 +698,24 @@ public class DefaultIndexingContext extends AbstractIndexingContext {
     }
 
     private void closeReaders() throws CorruptIndexException, IOException {
+        Exception failure = null;
         if (searcherManager != null) {
-            searcherManager.close();
+            try {
+                searcherManager.close();
+            } catch (IOException | RuntimeException e) {
+                failure = e;
+            }
             searcherManager = null;
         }
         if (indexWriter != null) {
-            indexWriter.close();
+            try {
+                indexWriter.close();
+            } catch (IOException | RuntimeException e) {
+                failure = firstOf(failure, e);
+            }
             indexWriter = null;
         }
+        rethrow(failure);
     }
 
     public GavCalculator getGavCalculator() {
