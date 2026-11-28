@@ -18,6 +18,7 @@
  */
 package org.apache.maven.index.context;
 
+import java.io.IOException;
 import java.util.List;
 
 import org.apache.lucene.index.IndexReader;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * UT for {@link DefaultIndexingContext} and the index searchers that are still acquired when it is closed.
@@ -77,6 +79,14 @@ class DefaultIndexingContextSearcherTest {
         assertEquals(1, searcher.count(new MatchAllDocsQuery())); // the descriptor document
         context.releaseIndexSearcher(searcher);
         assertEquals(0, reader.getRefCount());
+    }
+
+    @Test
+    void acquiringAfterCloseFailsWithIOException() throws Exception {
+        DefaultIndexingContext context = context();
+        context.close(false);
+
+        assertThrows(IOException.class, context::acquireIndexSearcher);
     }
 
     @Test
