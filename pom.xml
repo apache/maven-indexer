@@ -130,6 +130,11 @@ under the License.
         <artifactId>indexer-core</artifactId>
         <version>${project.version}</version>
       </dependency>
+      <dependency>
+        <groupId>org.apache.maven.indexer</groupId>
+        <artifactId>indexer-reader</artifactId>
+        <version>${project.version}</version>
+      </dependency>
 
       <!-- Dependencies -->
       <dependency>
