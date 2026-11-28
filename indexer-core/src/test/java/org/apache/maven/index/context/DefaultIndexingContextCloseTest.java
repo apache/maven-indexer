@@ -49,6 +49,7 @@ class DefaultIndexingContextCloseTest {
         directory.failure = new IOException("disk full");
 
         assertSame(directory.failure, assertThrows(IOException.class, () -> context.close(false)));
+        context.close(false); // the context is closed even though the first close failed; retrying is a no-op
 
         // the index writer is closed when its write lock can be taken again
         index.obtainLock(IndexWriter.WRITE_LOCK_NAME).close();

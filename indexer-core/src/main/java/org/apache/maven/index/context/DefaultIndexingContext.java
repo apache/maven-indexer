@@ -579,8 +579,10 @@ public class DefaultIndexingContext extends AbstractIndexingContext {
     private static void rethrow(Exception failure) throws IOException {
         if (failure instanceof IOException) {
             throw (IOException) failure;
-        } else if (failure != null) {
+        } else if (failure instanceof RuntimeException) {
             throw (RuntimeException) failure;
+        } else if (failure != null) {
+            throw new IOException(failure);
         }
     }
 
