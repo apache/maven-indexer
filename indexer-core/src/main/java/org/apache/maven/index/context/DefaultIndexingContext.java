@@ -523,12 +523,17 @@ public class DefaultIndexingContext extends AbstractIndexingContext {
         return indexWriter;
     }
 
-    public IndexSearcher acquireIndexSearcher() throws IOException {
+    public synchronized IndexSearcher acquireIndexSearcher() throws IOException {
         // TODO: move this to separate thread to not penalty next incoming searcher
-        searcherManager.maybeRefresh();
-        // under the lock, so that a close(true) running meanwhile either sees the searcher or has closed the manager
+        // close(), purge() and replace() hold the same monitor, so none of them can drain the map between the
+        // acquire() and the registration below
+        SearcherManager manager = searcherManager;
+        if (manager == null) {
+            throw new IOException("Indexing context " + getId() + " is closed");
+        }
+        manager.maybeRefresh();
         synchronized (acquiredSearchers) {
-            final IndexSearcher is = searcherManager.acquire();
+            final IndexSearcher is = manager.acquire();
             acquiredSearchers.merge(is, 1, Integer::sum);
             return is;
         }
