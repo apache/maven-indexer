@@ -36,12 +36,6 @@ import java.util.zip.GZIPOutputStream;
  * @since 5.1.2
  */
 public class ChunkWriter implements Closeable {
-    private static final int F_INDEXED = 1;
-
-    private static final int F_TOKENIZED = 2;
-
-    private static final int F_STORED = 4;
-
     private final String chunkName;
 
     private final DataOutputStream dataOutputStream;
@@ -114,52 +108,11 @@ public class ChunkWriter implements Closeable {
         boolean isIndexed = !(fieldName.equals("i") || fieldName.equals("m"));
         boolean isTokenized =
                 !(fieldName.equals("i") || fieldName.equals("m") || fieldName.equals("1") || fieldName.equals("px"));
-        int flags = (isIndexed ? F_INDEXED : 0) + (isTokenized ? F_TOKENIZED : 0) + F_STORED;
+        int flags = (isIndexed ? TransferFormat.F_INDEXED : 0)
+                + (isTokenized ? TransferFormat.F_TOKENIZED : 0)
+                + TransferFormat.F_STORED;
         dataOutput.writeByte(flags);
         dataOutput.writeUTF(fieldName);
-        writeUTF(fieldValue, dataOutput);
-    }
-
-    private static void writeUTF(final String str, final DataOutput dataOutput) throws IOException {
-        int strlen = str.length();
-        int utflen = 0;
-        int c;
-        // use charAt instead of copying String to char array
-        for (int i = 0; i < strlen; i++) {
-            c = str.charAt(i);
-            if ((c >= 0x0001) && (c <= 0x007F)) {
-                utflen++;
-            } else if (c > 0x07FF) {
-                utflen += 3;
-            } else {
-                utflen += 2;
-            }
-        }
-        dataOutput.writeInt(utflen);
-        byte[] bytearr = new byte[utflen];
-        int count = 0;
-        int i = 0;
-        for (; i < strlen; i++) {
-            c = str.charAt(i);
-            if (!((c >= 0x0001) && (c <= 0x007F))) {
-                break;
-            }
-            bytearr[count++] = (byte) c;
-        }
-        for (; i < strlen; i++) {
-            c = str.charAt(i);
-            if ((c >= 0x0001) && (c <= 0x007F)) {
-                bytearr[count++] = (byte) c;
-
-            } else if (c > 0x07FF) {
-                bytearr[count++] = (byte) (0xE0 | ((c >> 12) & 0x0F));
-                bytearr[count++] = (byte) (0x80 | ((c >> 6) & 0x3F));
-                bytearr[count++] = (byte) (0x80 | ((c) & 0x3F));
-            } else {
-                bytearr[count++] = (byte) (0xC0 | ((c >> 6) & 0x1F));
-                bytearr[count++] = (byte) (0x80 | ((c) & 0x3F));
-            }
-        }
-        dataOutput.write(bytearr, 0, utflen);
+        TransferFormat.writeUTF(fieldValue, dataOutput);
     }
 }

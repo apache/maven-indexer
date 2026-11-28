@@ -23,7 +23,6 @@ import java.io.DataInput;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UTFDataFormatException;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -39,11 +38,6 @@ import java.util.zip.GZIPInputStream;
  * @since 5.1.2
  */
 public class ChunkReader implements Closeable, Iterable<Map<String, String>> {
-    /**
-     * The longest field value accepted, in bytes of its modified UTF-8 encoding.
-     */
-    private static final int MAX_VALUE_LENGTH = 64 * 1024 * 1024;
-
     private final String chunkName;
 
     private final DataInputStream dataInputStream;
@@ -146,17 +140,9 @@ public class ChunkReader implements Closeable, Iterable<Map<String, String>> {
      * Reads and returns next record from the underlying stream, or {@code null} if no more records.
      */
     private static Map<String, String> readRecord(final DataInputStream dataInput) throws IOException {
-        // a stream ending between two records is the end; one ending early throws from GZIPInputStream
-        int first = dataInput.read();
-        if (first == -1) {
-            return null; // no more documents
-        }
-        int fieldCount = first << 24
-                | dataInput.readUnsignedByte() << 16
-                | dataInput.readUnsignedByte() << 8
-                | dataInput.readUnsignedByte();
+        int fieldCount = TransferFormat.readFieldCount(dataInput);
         if (fieldCount < 0) {
-            throw new IOException("Index data content is corrupt, field count " + fieldCount);
+            return null; // no more documents
         }
 
         Map<String, String> recordMap = new HashMap<>();
@@ -169,92 +155,7 @@ public class ChunkReader implements Closeable, Iterable<Map<String, String>> {
     private static void readField(final Map<String, String> record, final DataInput dataInput) throws IOException {
         dataInput.readByte(); // flags: neglect them
         String name = dataInput.readUTF();
-        String value = readUTF(dataInput);
+        String value = TransferFormat.readUTF(dataInput);
         record.put(name, value);
-    }
-
-    private static String readUTF(final DataInput dataInput) throws IOException {
-        int utflen = dataInput.readInt();
-        if (utflen < 0 || utflen > MAX_VALUE_LENGTH) {
-            throw new IOException("Index data content is corrupt, value length " + utflen);
-        }
-
-        byte[] bytearr;
-        char[] chararr;
-
-        try {
-            bytearr = new byte[utflen];
-            chararr = new char[utflen];
-        } catch (OutOfMemoryError e) {
-            throw new IOException("Index data content is corrupt", e);
-        }
-
-        int c, char2, char3;
-        int count = 0;
-        int chararrCount = 0;
-
-        dataInput.readFully(bytearr, 0, utflen);
-
-        while (count < utflen) {
-            c = bytearr[count] & 0xff;
-            if (c > 127) {
-                break;
-            }
-            count++;
-            chararr[chararrCount++] = (char) c;
-        }
-
-        while (count < utflen) {
-            c = bytearr[count] & 0xff;
-            switch (c >> 4) {
-                case 0:
-                case 1:
-                case 2:
-                case 3:
-                case 4:
-                case 5:
-                case 6:
-                case 7:
-                    /* 0xxxxxxx */
-                    count++;
-                    chararr[chararrCount++] = (char) c;
-                    break;
-
-                case 12:
-                case 13:
-                    /* 110x xxxx 10xx xxxx */
-                    count += 2;
-                    if (count > utflen) {
-                        throw new UTFDataFormatException("malformed input: partial character at end");
-                    }
-                    char2 = bytearr[count - 1];
-                    if ((char2 & 0xC0) != 0x80) {
-                        throw new UTFDataFormatException("malformed input around byte " + count);
-                    }
-                    chararr[chararrCount++] = (char) (((c & 0x1F) << 6) | (char2 & 0x3F));
-                    break;
-
-                case 14:
-                    /* 1110 xxxx 10xx xxxx 10xx xxxx */
-                    count += 3;
-                    if (count > utflen) {
-                        throw new UTFDataFormatException("malformed input: partial character at end");
-                    }
-                    char2 = bytearr[count - 2];
-                    char3 = bytearr[count - 1];
-                    if (((char2 & 0xC0) != 0x80) || ((char3 & 0xC0) != 0x80)) {
-                        throw new UTFDataFormatException("malformed input around byte " + (count - 1));
-                    }
-                    chararr[chararrCount++] = (char) (((c & 0x0F) << 12) | ((char2 & 0x3F) << 6) | (char3 & 0x3F));
-                    break;
-
-                default:
-                    /* 10xx xxxx, 1111 xxxx */
-                    throw new UTFDataFormatException("malformed input around byte " + count);
-            }
-        }
-
-        // The number of chars produced may be less than utflen
-        return new String(chararr, 0, chararrCount);
     }
 }
