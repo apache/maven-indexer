@@ -19,13 +19,10 @@
 package org.apache.maven.index.updater;
 
 import java.io.BufferedInputStream;
-import java.io.DataInput;
 import java.io.DataInputStream;
-import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UTFDataFormatException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -59,6 +56,7 @@ import org.apache.maven.index.context.IndexUtils;
 import org.apache.maven.index.context.IndexingContext;
 import org.apache.maven.index.context.NexusAnalyzer;
 import org.apache.maven.index.context.NexusIndexWriter;
+import org.apache.maven.index.reader.TransferFormat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -69,11 +67,6 @@ import org.slf4j.LoggerFactory;
  */
 public class IndexDataReader {
     private static final Logger LOGGER = LoggerFactory.getLogger(IndexDataReader.class);
-
-    /**
-     * The longest field value accepted, in bytes of its modified UTF-8 encoding.
-     */
-    private static final int MAX_VALUE_LENGTH = 64 * 1024 * 1024;
 
     private final DataInputStream dis;
     private final Path tempStorage;
@@ -396,7 +389,7 @@ public class IndexDataReader {
     }
 
     public Document readDocument() throws IOException {
-        int fieldCount = readFieldCount(dis);
+        int fieldCount = TransferFormat.readFieldCount(dis);
         if (fieldCount < 0) {
             return null; // no more documents
         }
@@ -439,114 +432,9 @@ public class IndexDataReader {
         fieldType.setStored((flags & IndexDataWriter.F_STORED) > 0);
 
         String name = dis.readUTF();
-        String value = readUTF(dis);
+        String value = TransferFormat.readUTF(dis);
 
         return new Field(name, value, fieldType);
-    }
-
-    /**
-     * Returns the field count of the next document, or -1 at the end of the stream. Unlike catching the
-     * {@link EOFException} of {@link DataInputStream#readInt()}, this tells a stream that ends between two
-     * documents from one that ends early: {@link java.util.zip.GZIPInputStream} reports the latter by throwing.
-     */
-    static int readFieldCount(DataInputStream in) throws IOException {
-        int first = in.read();
-        if (first == -1) {
-            return -1;
-        }
-        int fieldCount = first << 24 | in.readUnsignedByte() << 16 | in.readUnsignedByte() << 8 | in.readUnsignedByte();
-        if (fieldCount < 0) {
-            throw new IOException("Index data content is inappropriate (is junk?), field count " + fieldCount);
-        }
-        return fieldCount;
-    }
-
-    private static String readUTF(DataInput in) throws IOException {
-        int utflen = in.readInt();
-        if (utflen < 0 || utflen > MAX_VALUE_LENGTH) {
-            throw new IOException("Index data content is inappropriate (is junk?), value length " + utflen);
-        }
-
-        byte[] bytearr;
-        char[] chararr;
-
-        try {
-            bytearr = new byte[utflen];
-            chararr = new char[utflen];
-        } catch (OutOfMemoryError e) {
-            throw new IOException(
-                    "Index data content is inappropriate (is junk?), leads to OutOfMemoryError!"
-                            + " See MINDEXER-28 for more information!",
-                    e);
-        }
-
-        int c, char2, char3;
-        int count = 0;
-        int chararrCount = 0;
-
-        in.readFully(bytearr, 0, utflen);
-
-        while (count < utflen) {
-            c = bytearr[count] & 0xff;
-            if (c > 127) {
-                break;
-            }
-            count++;
-            chararr[chararrCount++] = (char) c;
-        }
-
-        while (count < utflen) {
-            c = bytearr[count] & 0xff;
-            switch (c >> 4) {
-                case 0:
-                case 1:
-                case 2:
-                case 3:
-                case 4:
-                case 5:
-                case 6:
-                case 7:
-                    /* 0xxxxxxx */
-                    count++;
-                    chararr[chararrCount++] = (char) c;
-                    break;
-
-                case 12:
-                case 13:
-                    /* 110x xxxx 10xx xxxx */
-                    count += 2;
-                    if (count > utflen) {
-                        throw new UTFDataFormatException("malformed input: partial character at end");
-                    }
-                    char2 = bytearr[count - 1];
-                    if ((char2 & 0xC0) != 0x80) {
-                        throw new UTFDataFormatException("malformed input around byte " + count);
-                    }
-                    chararr[chararrCount++] = (char) (((c & 0x1F) << 6) | (char2 & 0x3F));
-                    break;
-
-                case 14:
-                    /* 1110 xxxx 10xx xxxx 10xx xxxx */
-                    count += 3;
-                    if (count > utflen) {
-                        throw new UTFDataFormatException("malformed input: partial character at end");
-                    }
-                    char2 = bytearr[count - 2];
-                    char3 = bytearr[count - 1];
-                    if (((char2 & 0xC0) != 0x80) || ((char3 & 0xC0) != 0x80)) {
-                        throw new UTFDataFormatException("malformed input around byte " + (count - 1));
-                    }
-                    chararr[chararrCount++] = (char) (((c & 0x0F) << 12) | ((char2 & 0x3F) << 6) | ((char3 & 0x3F)));
-                    break;
-
-                default:
-                    /* 10xx xxxx, 1111 xxxx */
-                    throw new UTFDataFormatException("malformed input around byte " + count);
-            }
-        }
-
-        // The number of chars produced may be less than utflen
-        return new String(chararr, 0, chararrCount);
     }
 
     /**

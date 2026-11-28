@@ -19,7 +19,6 @@
 package org.apache.maven.index.updater;
 
 import java.io.BufferedOutputStream;
-import java.io.DataOutput;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -41,6 +40,7 @@ import org.apache.maven.index.ArtifactInfo;
 import org.apache.maven.index.IndexerField;
 import org.apache.maven.index.context.DefaultIndexingContext;
 import org.apache.maven.index.context.IndexingContext;
+import org.apache.maven.index.reader.TransferFormat;
 
 /**
  * An index data writer used to write transfer index format.
@@ -48,13 +48,13 @@ import org.apache.maven.index.context.IndexingContext;
  * @author Eugene Kuleshov
  */
 public class IndexDataWriter {
-    static final int VERSION = 1;
+    static final int VERSION = TransferFormat.VERSION;
 
-    static final int F_INDEXED = 1;
+    static final int F_INDEXED = TransferFormat.F_INDEXED;
 
-    static final int F_TOKENIZED = 2;
+    static final int F_TOKENIZED = TransferFormat.F_TOKENIZED;
 
-    static final int F_STORED = 4;
+    static final int F_STORED = TransferFormat.F_STORED;
 
     static final int F_COMPRESSED = 8;
 
@@ -194,57 +194,6 @@ public class IndexDataWriter {
 
         dos.write(flags);
         dos.writeUTF(name);
-        writeUTF(value, dos);
-    }
-
-    private static void writeUTF(String str, DataOutput out) throws IOException {
-        int strlen = str.length();
-        int utflen = 0;
-        int c;
-
-        // use charAt instead of copying String to char array
-        for (int i = 0; i < strlen; i++) {
-            c = str.charAt(i);
-            if ((c >= 0x0001) && (c <= 0x007F)) {
-                utflen++;
-            } else if (c > 0x07FF) {
-                utflen += 3;
-            } else {
-                utflen += 2;
-            }
-        }
-
-        // TODO optimize storing int value
-        out.writeInt(utflen);
-
-        byte[] bytearr = new byte[utflen];
-
-        int count = 0;
-
-        int i = 0;
-        for (; i < strlen; i++) {
-            c = str.charAt(i);
-            if (!((c >= 0x0001) && (c <= 0x007F))) {
-                break;
-            }
-            bytearr[count++] = (byte) c;
-        }
-
-        for (; i < strlen; i++) {
-            c = str.charAt(i);
-            if ((c >= 0x0001) && (c <= 0x007F)) {
-                bytearr[count++] = (byte) c;
-
-            } else if (c > 0x07FF) {
-                bytearr[count++] = (byte) (0xE0 | ((c >> 12) & 0x0F));
-                bytearr[count++] = (byte) (0x80 | ((c >> 6) & 0x3F));
-                bytearr[count++] = (byte) (0x80 | ((c) & 0x3F));
-            } else {
-                bytearr[count++] = (byte) (0xC0 | ((c >> 6) & 0x1F));
-                bytearr[count++] = (byte) (0x80 | ((c) & 0x3F));
-            }
-        }
-
-        out.write(bytearr, 0, utflen);
+        TransferFormat.writeUTF(value, dos);
     }
 }
