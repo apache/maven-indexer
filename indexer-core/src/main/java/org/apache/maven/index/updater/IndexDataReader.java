@@ -213,9 +213,13 @@ public class IndexDataReader {
         for (FSDirectory siloDirectory : siloDirectories) {
             try {
                 File dir = siloDirectory.getDirectory().toFile();
-                siloDirectory.close();
+                try {
+                    siloDirectory.close();
+                } catch (IOException | RuntimeException e) {
+                    LOGGER.debug("Could not close silo directory", e);
+                }
                 IndexUtils.delete(dir);
-            } catch (IOException | RuntimeException e) {
+            } catch (RuntimeException e) {
                 LOGGER.debug("Could not delete silo directory", e);
             }
         }
