@@ -141,7 +141,7 @@ public class ChunkReader implements Closeable, Iterable<Map<String, String>> {
      */
     private static Map<String, String> readRecord(final DataInputStream dataInput) throws IOException {
         int fieldCount = TransferFormat.readFieldCount(dataInput);
-        if (fieldCount < 0) {
+        if (fieldCount == -1) {
             return null; // no more documents
         }
 
