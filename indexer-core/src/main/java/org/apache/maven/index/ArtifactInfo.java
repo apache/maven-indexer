@@ -327,11 +327,10 @@ public class ArtifactInfo extends ArtifactInfoRecord {
 
     private final List<MatchHighlight> matchHighlights = new ArrayList<>();
 
-    private final transient VersionScheme versionScheme;
+    // GenericVersionScheme is thread-safe and caches parsed versions, so one instance serves all artifacts
+    private static final VersionScheme VERSION_SCHEME = new GenericVersionScheme();
 
-    public ArtifactInfo() {
-        versionScheme = new GenericVersionScheme();
-    }
+    public ArtifactInfo() {}
 
     public ArtifactInfo(
             String repository, String groupId, String artifactId, String version, String classifier, String extension) {
@@ -347,7 +346,7 @@ public class ArtifactInfo extends ArtifactInfoRecord {
     public Version getArtifactVersion() {
         if (artifactVersion == null) {
             try {
-                artifactVersion = versionScheme.parseVersion(version);
+                artifactVersion = VERSION_SCHEME.parseVersion(version);
             } catch (InvalidVersionSpecificationException e) {
                 // will not happen, only with version ranges but we should not have those
                 // we handle POM versions here, not dependency versions
@@ -886,7 +885,7 @@ public class ArtifactInfo extends ArtifactInfoRecord {
     }
 
     public VersionScheme getVersionScheme() {
-        return versionScheme;
+        return VERSION_SCHEME;
     }
 
     public void setFields(List<Field> fields) {
