@@ -99,8 +99,8 @@ under the License.
     <minimalMavenBuildVersion>[3.9,)</minimalMavenBuildVersion>
     <minimalJavaBuildVersion>[17,)</minimalJavaBuildVersion>
 
-    <!-- surefire 3.6.0 regression, https://github.com/apache/maven-surefire/issues/3460 -->
-    <surefire.version>3.5.6</surefire.version>
+    <!-- 3.6.0 has a regression, https://github.com/apache/maven-surefire/issues/3460; fixed in 3.6.1 -->
+    <surefire.version>3.6.1</surefire.version>
     <surefire.redirectTestOutputToFile>true</surefire.redirectTestOutputToFile>
     <failsafe.redirectTestOutputToFile>true</failsafe.redirectTestOutputToFile>
     <checkstyle.violation.ignore>MagicNumber,ParameterNumber,MethodLength,JavadocType,AvoidNestedBlocks,InterfaceIsType</checkstyle.violation.ignore>
