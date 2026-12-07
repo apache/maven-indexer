@@ -320,12 +320,8 @@ under the License.
           <configuration>
             <inputExcludes combine.children="append">
               <exclude>*.md</exclude>
-              <exclude>.gitignore</exclude>
               <exclude>NOTICE</exclude>
               <exclude>**/packageinfo</exclude>
-              <exclude>.git/**</exclude>
-              <exclude>.idea/**</exclude>
-              <exclude>**/*.iml</exclude>
               <exclude>nbactions.xml</exclude>
               <exclude>nb-configuration.xml</exclude>
               <!-- exlude some test resources from rat analysis -->
