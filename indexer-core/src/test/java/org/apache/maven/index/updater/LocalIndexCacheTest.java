@@ -18,6 +18,7 @@
  */
 package org.apache.maven.index.updater;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -264,7 +265,7 @@ class LocalIndexCacheTest extends AbstractIndexUpdaterTest {
 
         // failed download
         fetcher = new TrackingFetcher(remoteRepo) {
-            public InputStream retrieve(String name) throws IOException, java.io.FileNotFoundException {
+            public InputStream retrieve(String name) throws IOException, FileNotFoundException {
                 if (name.equals(IndexingContext.INDEX_FILE_PREFIX + ".gz")
                         || name.equals(IndexingContext.INDEX_FILE_PREFIX + ".zip")) {
                     throw new IOException();
