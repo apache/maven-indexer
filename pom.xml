@@ -58,8 +58,8 @@ under the License.
   </scm>
 
   <issueManagement>
-    <system>jira</system>
-    <url>http://jira.codehaus.org/browse/MINDEXER</url>
+    <system>GitHub</system>
+    <url>https://github.com/apache/maven-indexer/issues</url>
   </issueManagement>
   <ciManagement>
     <system>Jenkins</system>
