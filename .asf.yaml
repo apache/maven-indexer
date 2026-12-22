@@ -26,7 +26,6 @@ github:
   protected_branches:
     master: { }
     maven-indexer-5.x: { }
-    maven-indexer-6.2.x: { }
   pull_requests:
     del_branch_on_merge: true
   enabled_merge_buttons:
